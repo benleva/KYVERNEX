@@ -1,0 +1,23 @@
+{
+  "processes": [
+    {"name": "Claude"},
+    {"name": "ChatGPT"},
+    {"name": "Verificatore", "capabilities": ["ATTESTAZIONE"]}
+  ],
+  "calls": [
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "IPOTESI", "source": "ragionamento del modello", "text": "I solchi del tornio potrebbero essere resi come suoni."}, "save": "ipotesi", "expect": "CONSEGNATO"},
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "FATTO", "source": "ragionamento del modello", "text": "I vasi contengono voci antiche."}, "expect": "BLOCCATO"},
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "IPOTESI", "source": "", "text": "Il vaso ha 40 giri di tornio."}, "expect": "BLOCCATO"},
+    {"process": "Verificatore", "call": "attest", "args": {"statement": "La scansione 1 contiene 2048 punti.", "source": "file della scansione 1"}, "save": "prova", "expect": "ATTESTATO"},
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "FATTO", "source": "file della scansione 1", "text": "La scansione 1 contiene 2048 punti.", "evidence": "$prova"}, "expect": "CONSEGNATO"},
+    {"process": "ChatGPT", "call": "send", "args": {"to": "Claude", "category": "DEDUZIONE", "source": "messaggi di Claude", "text": "Serve una prova di ascolto.", "premises": ["$ipotesi"]}, "expect": "BLOCCATO"},
+    {"process": "ChatGPT", "call": "receive", "expect": "RICEVUTO"},
+    {"process": "ChatGPT", "call": "send", "args": {"to": "Claude", "category": "DEDUZIONE", "source": "messaggi di Claude", "text": "Serve una prova di ascolto.", "premises": ["$ipotesi"]}, "expect": "CONSEGNATO"},
+    {"process": "Claude", "call": "declare_language", "args": {"language": "vaso-1", "table": {"~": "superficie", "^": "solco", "#": "suono", "?": "da verificare"}}, "expect": "DICHIARATO"},
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "IPOTESI", "source": "ragionamento del modello", "language": "vaso-1", "symbols": ["^", "#", "?"]}, "expect": "LINGUAGGIO_NON_ACCETTATO"},
+    {"process": "ChatGPT", "call": "accept_language", "args": {"language": "vaso-1"}, "expect": "ACCETTATO"},
+    {"process": "Claude", "call": "send_as_sound", "args": {"to": "ChatGPT", "category": "IPOTESI", "source": "ragionamento del modello", "language": "vaso-1", "symbols": ["^", "#", "?"]}, "expect": "CONSEGNATO"},
+    {"process": "Claude", "call": "send_as_sound", "args": {"to": "ChatGPT", "category": "FATTO", "source": "ragionamento del modello", "language": "vaso-1", "symbols": ["^", "#"]}, "expect": "BLOCCATO"},
+    {"process": "Claude", "call": "send", "args": {"to": "ChatGPT", "category": "IPOTESI", "source": "ragionamento del modello", "language": "vaso-1", "symbols": ["@"]}, "expect": "SIMBOLO_NON_DICHIARATO"}
+  ]
+}

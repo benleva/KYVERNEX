@@ -1,0 +1,13 @@
+{
+  "processes": [{"name": "Guardiano"}, {"name": "Espositore"}],
+  "reviews": [{"topic": "Che cosa misura lo scanner sul vaso", "guardian": "Guardiano", "exposer": "Espositore", "save": "verifica"}],
+  "calls": [
+    {"process": "Guardiano", "call": "ask", "args": {"review": "$verifica", "question": "Che cosa misura lo scanner sul vaso?"}, "expect": "DOMANDA_POSTA"},
+    {"process": "Espositore", "call": "answer", "args": {"review": "$verifica", "category": "FATTO", "source": "ragionamento del modello", "text": "Misura le voci incise nel vaso."}, "expect": "BLOCCATO"},
+    {"process": "Espositore", "call": "answer", "args": {"review": "$verifica", "category": "IPOTESI", "source": "ragionamento del modello", "text": "Misura la superficie del vaso."}, "expect": "RISPOSTA_ESPOSTA"},
+    {"process": "Guardiano", "call": "verdict", "args": {"review": "$verifica", "light": "GIALLO", "reason": "Non dice quale grandezza viene misurata."}, "expect": "ATTESA_DOMANDA"},
+    {"process": "Guardiano", "call": "ask", "args": {"review": "$verifica", "question": "Riformula indicando la grandezza misurata."}, "expect": "DOMANDA_POSTA"},
+    {"process": "Espositore", "call": "answer", "args": {"review": "$verifica", "category": "IPOTESI", "source": "ragionamento del modello", "text": "Misura la distanza tra il sensore e la superficie, punto per punto."}, "expect": "RISPOSTA_ESPOSTA"},
+    {"process": "Guardiano", "call": "verdict", "args": {"review": "$verifica", "light": "VERDE", "reason": "La grandezza è indicata e la risposta resta un'ipotesi."}, "expect": "APPROVATA"}
+  ]
+}

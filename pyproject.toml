@@ -41,6 +41,7 @@ build = ["build>=1.2"]
 [project.scripts]
 kyvernex = "kyvernex.product_cli:main"
 kyvernex-core = "kyvernex.cli:main"
+kyvernex-kernel = "kyvernex.kernel.cli:main"
 kyvernex-governance = "kyvernex.governance_cli:main"
 kyvernex-plugin = "kyvernex.plugin_cli:main"
 kyvernex-ai-plugin = "kyvernex.ai_plugin_cli:main"
