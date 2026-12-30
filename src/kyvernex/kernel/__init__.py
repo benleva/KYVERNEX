@@ -12,10 +12,11 @@ from .process import (
     ProcessState,
     SyscallResult,
 )
+from .review import MAX_QUESTIONS, Light, Review, ReviewState
 from .tones import ToneError, decode_tones, encode_tones
 
 __all__ = [
     "CORE_CONSTITUTION", "Capability", "Constitution", "ConstitutionError", "DEFAULT_CAPABILITIES",
-    "Kernel", "KernelPanic", "KernelState", "Message", "ProcessHandle", "ProcessInfo", "ProcessState",
-    "SyscallResult", "ToneError", "Verdict", "decode_tones", "encode_tones",
+    "Kernel", "KernelPanic", "KernelState", "Light", "MAX_QUESTIONS", "Message", "ProcessHandle", "ProcessInfo", "ProcessState",
+    "Review", "ReviewState", "SyscallResult", "ToneError", "Verdict", "decode_tones", "encode_tones",
 ]

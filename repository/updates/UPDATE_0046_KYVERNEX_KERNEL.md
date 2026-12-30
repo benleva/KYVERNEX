@@ -11,7 +11,8 @@ Richiesta di Andrea Pernarcic: riscrivere il codice perché diventi una sorta di
 
 - `src/kyvernex/kernel/`: avvio, processi, chiamate di sistema, guardiano, linguaggi, suoni, schedulatore e registro.
 - `src/kyvernex/kernel/cli.py`: comando `kyvernex-kernel`.
-- `examples/kernel_dialogue.json`: dialogo dimostrativo.
+- `src/kyvernex/kernel/review.py`: verifica tra guardiano ed espositore, con esiti verde, giallo e rosso.
+- `examples/kernel_dialogue.json`, `examples/kernel_review.json`: dialoghi dimostrativi.
 - `tests/test_kernel.py`.
 - `repository/specifications/KYVERNEX_KERNEL_SPEC_v0.1_DRAFT.md`.
 - `pyproject.toml`, `README.md`, `CHANGELOG.md`.

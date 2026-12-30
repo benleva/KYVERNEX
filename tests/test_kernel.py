@@ -253,6 +253,107 @@ def test_stopped_process_cannot_act(kernel):
         kernel.spawn("A")
 
 
+# --- guardian and exposer dialogue -------------------------------------------
+
+
+@pytest.fixture
+def review(kernel):
+    guardian, exposer = kernel.spawn("G"), kernel.spawn("E")
+    return guardian, exposer, kernel.open_review("tema", guardian="G", exposer="E")
+
+
+def one_round(review, light, text="risposta"):
+    guardian, exposer, review_id = review
+    assert guardian.ask(review_id, "domanda").ok
+    assert exposer.answer(review_id, "IPOTESI", "s", text).ok
+    return guardian.verdict(review_id, light, "motivo").code
+
+
+def test_green_closes_the_review(kernel, review):
+    assert one_round(review, "VERDE") == "APPROVATA"
+    assert kernel.reviews()[0].outcome.value == "VERDE"
+    assert review[0].ask(review[2], "ancora").code == "PASSO_NON_CONSENTITO"
+    with pytest.raises(ValueError):
+        kernel.decide_review(review[2], accept=True, operator="Andrea")
+
+
+def test_yellow_asks_again_and_keeps_every_turn(kernel, review, journal):
+    assert one_round(review, "GIALLO", "prima") == "ATTESA_DOMANDA"
+    assert one_round(review, "VERDE", "seconda") == "APPROVATA"
+    turns = review[1].read_review(review[2]).data.turns
+    assert [(t.answer, t.light.value) for t in turns] == [("prima", "GIALLO"), ("seconda", "VERDE")]
+    lights = [e.details["light"] for e in events(journal) if e.event_type == "ESITO_ESPRESSO"]
+    assert lights == ["GIALLO", "VERDE"]
+
+
+def test_red_stops_at_once_and_a_person_decides(kernel, review):
+    assert one_round(review, "ROSSO") == "DECIDE_UNA_PERSONA"
+    assert review[0].ask(review[2], "ancora").code == "PASSO_NON_CONSENTITO"
+    decided = kernel.decide_review(review[2], accept=False, operator="Andrea")
+    assert (decided.outcome.value, decided.decided_by, decided.accepted_by_person) == ("ROSSO", "Andrea", False)
+    with pytest.raises(ValueError):
+        kernel.decide_review(review[2], accept=True, operator="Andrea")
+
+
+def test_third_question_without_green_becomes_red(kernel, review):
+    codes = [one_round(review, "GIALLO") for _ in range(3)]
+    assert codes == ["ATTESA_DOMANDA", "ATTESA_DOMANDA", "DECIDE_UNA_PERSONA"]
+    closed = kernel.reviews()[0]
+    assert closed.outcome.value == "ROSSO" and closed.turns[-1].light.value == "GIALLO"
+    assert review[0].ask(review[2], "quarta").code == "PASSO_NON_CONSENTITO"
+
+
+def test_roles_and_order_are_enforced(kernel, review):
+    guardian, exposer, review_id = review
+    outsider = kernel.spawn("X")
+    assert exposer.ask(review_id, "?").code == "RUOLO_NON_CONSENTITO"
+    assert guardian.verdict(review_id, "VERDE", "subito").code == "PASSO_NON_CONSENTITO"
+    guardian.ask(review_id, "?")
+    assert guardian.answer(review_id, "IPOTESI", "s", "x").code == "RUOLO_NON_CONSENTITO"
+    exposer.answer(review_id, "IPOTESI", "s", "x")
+    assert exposer.verdict(review_id, "VERDE", "mi approvo").code == "RUOLO_NON_CONSENTITO"
+    assert guardian.verdict(review_id, "BLU", "x").code == "ESITO_NON_VALIDO"
+    assert guardian.verdict(review_id, "VERDE", " ").code == "MOTIVO_MANCANTE"
+    assert outsider.read_review(review_id).code == "VERIFICA_SCONOSCIUTA"
+    with pytest.raises(ValueError, match="RUOLI_NON_SEPARATI"):
+        kernel.open_review("tema", guardian="G", exposer="G")
+
+
+def test_answer_obeys_the_constitution_without_using_up_a_question(kernel, review):
+    guardian, exposer, review_id = review
+    question = guardian.ask(review_id, "?").data
+    assert exposer.answer(review_id, "FATTO", "s", "non verificato").code == "BLOCCATO"
+    assert exposer.answer(review_id, "DEDUZIONE", "s", "quindi", premises=[question]).code == "BLOCCATO"
+    exposer.read_review(review_id)
+    assert exposer.answer(review_id, "DEDUZIONE", "s", "quindi", premises=[question]).ok
+    assert len(kernel.reviews()[0].turns) == 1
+
+
+def test_review_does_not_stay_open_when_a_participant_stops(kernel, review):
+    kernel.kill("E")
+    assert kernel.reviews()[0].state.value == "DECIDE_UNA_PERSONA"
+
+
+def test_scheduler_runs_a_review_to_the_end(kernel):
+    def guardian(me):
+        for_me = me.read_review(review_id).data
+        if for_me.state.value == "ATTESA_DOMANDA":
+            me.ask(review_id, "?")
+        elif for_me.state.value == "ATTESA_ESITO":
+            me.verdict(review_id, "VERDE" if for_me.turns[-1].answer == "2" else "GIALLO", "motivo")
+
+    def exposer(me):
+        current = me.read_review(review_id).data
+        if current.state.value == "ATTESA_RISPOSTA":
+            me.answer(review_id, "IPOTESI", "s", str(len(current.turns)))
+
+    kernel.spawn("G", handler=guardian)
+    kernel.spawn("E", handler=exposer)
+    review_id = kernel.open_review("tema", guardian="G", exposer="E")
+    assert kernel.run() < 10
+    assert kernel.reviews()[0].state.value == "APPROVATA"
+
+
 # --- journal and boot -------------------------------------------------------
 
 
@@ -300,6 +401,10 @@ def test_nothing_is_delivered_when_the_journal_fails(kernel, monkeypatch):
 
 
 # --- command line -----------------------------------------------------------
+
+
+def test_cli_runs_the_review_example(journal):
+    assert main(["run", str(SCENARIO.with_name("kernel_review.json")), "--journal", str(journal)]) == 0
 
 
 def test_cli_runs_the_example_and_verifies_the_journal(journal, tmp_path, capsys):

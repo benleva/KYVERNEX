@@ -27,6 +27,7 @@ from .process import (
     ProcessState,
     SyscallResult,
 )
+from .review import Light, Review, ReviewState
 from .tones import decode_tones
 
 MAX_TEXT_CHARS = 20_000
@@ -84,6 +85,7 @@ class Kernel:
         kernel._languages = {}
         kernel._attestations = {}
         kernel._held = {}
+        kernel._reviews = {}
         kernel._memory = SessionMemory()
         kernel._sequence = 0
         kernel._activity = 0
@@ -208,6 +210,41 @@ class Kernel:
                 self._deliver(message, recipient)
             return SyscallResult(True, "CONSEGNATO" if approve else "RESPINTO", message_id)
 
+    def open_review(self, topic: str, *, guardian: str, exposer: str) -> str:
+        """Give two different processes the roles of guardian and exposer on one topic."""
+        with self._guard:
+            self._require_running()
+            if not isinstance(topic, str) or not topic.strip() or len(topic) > MAX_TEXT_CHARS:
+                raise ValueError("ARGOMENTO_NON_VALIDO")
+            if guardian == exposer:
+                raise ValueError("RUOLI_NON_SEPARATI")
+            for name in (guardian, exposer):
+                process = self._processes[self._names[name]]
+                if process.state is not ProcessState.READY or Capability.MESSAGE not in process.capabilities:
+                    raise ValueError(f"PARTECIPANTE_NON_IDONEO: {name}")
+            review = Review(self._next_id("REV"), topic, guardian, exposer)
+            self._record("VERIFICA_APERTA", object_id=review.review_id, topic=topic,
+                         guardian=guardian, exposer=exposer)
+            self._reviews[review.review_id] = review
+            return review.review_id
+
+    def reviews(self) -> tuple[Review, ...]:
+        with self._guard:
+            return tuple(self._reviews.values())
+
+    def decide_review(self, review_id: str, *, accept: bool, operator: str) -> Review:
+        """A person closes a review that ended red. A green one needs no decision."""
+        with self._guard:
+            self._require_running()
+            if not isinstance(operator, str) or not operator.strip():
+                raise ValueError("OPERATORE_MANCANTE")
+            review = self._reviews[review_id]
+            if review.state is not ReviewState.NEEDS_PERSON:
+                raise ValueError("VERIFICA_NON_IN_ATTESA_DI_UNA_PERSONA")
+            self._record("VERIFICA_DECISA", object_id=review_id, operator=operator, accepted=bool(accept))
+            self._reviews[review_id] = review.decide(operator, bool(accept))
+            return self._reviews[review_id]
+
     def run(self, max_rounds: int = 100) -> int:
         """Cooperative round-robin: one step per process and round, in pid order.
 
@@ -245,8 +282,14 @@ class Kernel:
         "attest": Capability.ATTEST,
         "remember": Capability.MEMORY,
         "recall": Capability.MEMORY,
+        "ask": Capability.MESSAGE,
+        "answer": Capability.MESSAGE,
+        "verdict": Capability.MESSAGE,
+        "read_review": Capability.MESSAGE,
         "exit": None,
     }
+    # Reading changes nothing, so it does not keep the scheduler awake.
+    _READS = frozenset({"read_language", "recall", "read_review"})
 
     def syscall(self, pid: int, name: str, arguments: Mapping[str, Any]) -> SyscallResult:
         """Single entry point. A refusal is a result; only a kernel failure raises."""
@@ -276,7 +319,7 @@ class Kernel:
                 self._panic(str(exc), exc)
             except Exception as exc:  # an unexpected fault must never leave the guardian half-working
                 self._panic("ERRORE_INTERNO", exc)
-            if result.ok and result.code != "VUOTO":
+            if result.ok and result.code != "VUOTO" and name not in self._READS:
                 self._activity += 1
             return result
 
@@ -418,6 +461,60 @@ class Kernel:
             "text": found.original_content, "category": found.category.value, "source": found.source,
         })
 
+    def _sys_ask(self, process: Process, *, review: str, question: str) -> SyscallResult:
+        current = self._review(process, review, "guardian", ReviewState.AWAITING_QUESTION)
+        question_id = self._next_id("DOM")
+        updated = current.ask(question_id, _text(question, "TESTO_NON_VALIDO"))
+        self._record("DOMANDA_POSTA", object_id=question_id, review=review,
+                     number=len(updated.turns), question=question)
+        self._reviews[review] = updated
+        process.known_messages.add(question_id)
+        return SyscallResult(True, "DOMANDA_POSTA", question_id)
+
+    def _sys_answer(
+        self,
+        process: Process,
+        *,
+        review: str,
+        category: str,
+        source: str,
+        text: str,
+        evidence: str | None = None,
+        premises: Sequence[str] = (),
+    ) -> SyscallResult:
+        current = self._review(process, review, "exposer", ReviewState.AWAITING_ANSWER)
+        text = _text(text, "TESTO_NON_VALIDO")
+        category = _text(category, "CATEGORIA_NON_VALIDA", MAX_NAME_CHARS)
+        premises = _strings(premises, "PREMESSE_NON_VALIDE")
+        verdict = self._judge(process, current.guardian, category, source, text, evidence, premises)
+        if verdict.decision != "ALLOW":  # the exposer may correct it without using up a question
+            raise _Refused("BLOCCATO", f"{verdict.rule_id}: {verdict.reason}")
+        answer_id = self._next_id("RIS")
+        self._record("RISPOSTA_ESPOSTA", object_id=answer_id, review=review, category=category,
+                     source=source, text=text, evidence=evidence, premises=list(premises))
+        self._reviews[review] = current.answer(answer_id, text, category, source)
+        process.known_messages.add(answer_id)
+        return SyscallResult(True, "RISPOSTA_ESPOSTA", answer_id)
+
+    def _sys_verdict(self, process: Process, *, review: str, light: str, reason: str) -> SyscallResult:
+        current = self._review(process, review, "guardian", ReviewState.AWAITING_VERDICT)
+        try:
+            colour = Light(light)
+        except ValueError as exc:
+            raise _Refused("ESITO_NON_VALIDO") from exc
+        updated = current.judge(colour, _text(reason, "MOTIVO_MANCANTE"))
+        self._record("ESITO_ESPRESSO", object_id=current.turns[-1].answer_id, review=review,
+                     light=colour.value, reason=reason, state=updated.state.value,
+                     outcome=updated.outcome.value if updated.outcome else None)
+        self._reviews[review] = updated
+        return SyscallResult(True, updated.state.value, review, updated.outcome_reason or reason)
+
+    def _sys_read_review(self, process: Process, *, review: str) -> SyscallResult:
+        current = self._review(process, review)
+        for turn in current.turns:
+            process.known_messages.update(item for item in (turn.question_id, turn.answer_id) if item)
+        return SyscallResult(True, current.state.value, current)
+
     def _sys_exit(self, process: Process) -> SyscallResult:
         self._stop(process, ProcessState.TERMINATED, "USCITA")
         return SyscallResult(True, "TERMINATO")
@@ -467,6 +564,18 @@ class Kernel:
             raise _Refused("LINGUAGGIO_SCONOSCIUTO")
         return table
 
+    def _review(
+        self, process: Process, review_id: Any, role: str | None = None, state: ReviewState | None = None,
+    ) -> Review:
+        review = self._reviews.get(review_id) if isinstance(review_id, str) else None
+        if review is None or process.name not in (review.guardian, review.exposer):
+            raise _Refused("VERIFICA_SCONOSCIUTA")
+        if role is not None and process.name != getattr(review, role):
+            raise _Refused("RUOLO_NON_CONSENTITO")
+        if state is not None and review.state is not state:
+            raise _Refused("PASSO_NON_CONSENTITO", review.state.value)
+        return review
+
     def _recipient(self, name: Any) -> Process:
         pid = self._names.get(name) if isinstance(name, str) else None
         if pid is None:
@@ -485,6 +594,11 @@ class Kernel:
     def _stop(self, process: Process, state: ProcessState, cause: str) -> None:
         self._record("PROCESSO_FERMATO", process=process.name, state=state.value, cause=cause)
         process.state = state
+        for review in tuple(self._reviews.values()):
+            if review.open and process.name in (review.guardian, review.exposer):
+                stopped = review.stop(f"{process.name} si è fermato prima della fine")
+                self._record("VERIFICA_INTERROTTA", object_id=review.review_id, reason=stopped.outcome_reason)
+                self._reviews[review.review_id] = stopped
 
     def _next_id(self, kind: str) -> str:
         self._sequence += 1

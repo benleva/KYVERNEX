@@ -38,6 +38,9 @@ def run_scenario(scenario: dict[str, Any], journal: Path) -> tuple[list[dict[str
             item["name"]: kernel.spawn(item["name"], capabilities=item.get("capabilities", DEFAULT_CAPABILITIES))
             for item in scenario["processes"]
         }
+        for item in scenario.get("reviews", ()):
+            saved[item["save"]] = kernel.open_review(
+                item["topic"], guardian=item["guardian"], exposer=item["exposer"])
         for number, step in enumerate(scenario["calls"], start=1):
             arguments = _resolve(step.get("args", {}), saved)
             call = step["call"]

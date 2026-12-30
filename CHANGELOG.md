@@ -8,6 +8,7 @@ The project follows semantic versioning from Release 1.0 onward.
 
 ### Added
 - KYVERNEX kernel (`kyvernex.kernel`, DRAFT): governed processes, system calls, guarded messages, declared languages, tone driver, scheduler and append-only journal.
+- Guardian and exposer review mode: up to three questions with green, yellow or red outcomes.
 - `kyvernex-kernel` command with `run` and `verify`.
 
 ## [1.1.0] - 2026-07-25

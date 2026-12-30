@@ -121,6 +121,21 @@ class ProcessHandle:
     def recall(self, key: str) -> SyscallResult:
         return self._call("recall", key=key)
 
+    def ask(self, review: str, question: str) -> SyscallResult:
+        """Guardian only: ask, or ask again requesting changes."""
+        return self._call("ask", review=review, question=question)
+
+    def answer(self, review: str, category: str, source: str, text: str, **support: Any) -> SyscallResult:
+        """Exposer only: the answer is checked like any other statement."""
+        return self._call("answer", review=review, category=category, source=source, text=text, **support)
+
+    def verdict(self, review: str, light: str, reason: str) -> SyscallResult:
+        """Guardian only: VERDE, GIALLO or ROSSO, always with a reason."""
+        return self._call("verdict", review=review, light=light, reason=reason)
+
+    def read_review(self, review: str) -> SyscallResult:
+        return self._call("read_review", review=review)
+
     def exit(self) -> SyscallResult:
         return self._call("exit")
 
