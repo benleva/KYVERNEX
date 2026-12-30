@@ -113,6 +113,17 @@ kyvernex-argus-translate "L'utente ha dato il consenso e il rischio è basso"
 
 The translator is deterministic, closed-world and does not infer facts that are not explicitly represented by its supported vocabulary.
 
+## Kernel (draft)
+
+The kernel governs a dialogue between AI processes: every message is checked against the ARGUS boundaries before delivery and recorded in a hash-chained journal.
+
+```bash
+kyvernex-kernel run examples/kernel_dialogue.json --journal dialogue.jsonl
+kyvernex-kernel verify dialogue.jsonl
+```
+
+It runs scripted dialogues; adapters for real AI services are not included yet. Guarantees and limits are in `repository/specifications/KYVERNEX_KERNEL_SPEC_v0.1_DRAFT.md`.
+
 ## Build a distributable package
 
 ```bash
