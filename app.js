@@ -116,29 +116,77 @@ function render(result) {
   });
 }
 
-async function validate() {
-  validateBtn.disabled = true;
-  validateBtn.textContent = API_URL ? 'VALIDATING…' : 'ANALYZING…';
+// Il server può essere spento, irraggiungibile o in avvio: in questi casi si passa alla demo locale.
+const API_TIMEOUT_MS = 8000;
+let lastRun = 0;
+
+class ApiUnavailable extends Error {}
+
+async function callApi(text) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    if (!API_URL) { render(localAnalyze(promptEl.value)); return; }
     const response = await fetch(`${API_URL}/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: promptEl.value, read_pdf: false }),
+      body: JSON.stringify({ text, read_pdf: false }),
+      signal: controller.signal,
     });
+    if (response.status === 422) return { rejected: true };
     if (!response.ok) throw new Error(`API ${response.status}`);
-    render(apiResult(await response.json()));
+    return { payload: await response.json() };
   } catch (error) {
-    render({ acts: ['ERROR'], status: 'API UNAVAILABLE', css: 'bad', score: 0, context: 'UNKNOWN', contract: 'INTERRUPTED', unsupported: '—', trace: [String(error), 'La demo locale resta disponibile rimuovendo KYVERNEX_API_URL da config.js.'] });
+    throw new ApiUnavailable(controller.signal.aborted ? `nessuna risposta entro ${API_TIMEOUT_MS / 1000} secondi` : String(error));
   } finally {
-    validateBtn.disabled = false;
-    validateBtn.textContent = 'VALIDATE';
+    clearTimeout(timer);
   }
 }
 
-modeNote.textContent = API_URL
-  ? `API reale collegata: ${API_URL}. Nessun modello esterno viene interrogato.`
-  : 'Modalità demo locale. L’API reale si attiva impostando KYVERNEX_API_URL in config.js.';
+function localFallback(text, reason) {
+  const result = localAnalyze(text);
+  return {
+    ...result,
+    status: `DEMO LOCALE · ${result.status}`,
+    trace: [
+      'Risultato della demo locale, calcolato in questo browser: non proviene dall’API KYVERNEX.',
+      ...result.trace,
+      `API non raggiungibile: ${reason}`,
+    ],
+  };
+}
+
+const rejectedInput = {
+  acts: ['QUESTION'], status: 'INPUT REJECTED', css: 'bad', score: 0, context: 'UNKNOWN', contract: 'INVALID', unsupported: '—',
+  trace: ['L’API ha rifiutato il testo: è vuoto o supera 20.000 caratteri.'],
+};
+
+const NOTE_API = `API reale collegata: ${API_URL}. Nessun modello esterno viene interrogato.`;
+const NOTE_CONNECTING = 'Collegamento all’API in corso. Nessun modello esterno viene interrogato.';
+const NOTE_LOCAL = 'Modalità demo locale. L’API reale si attiva impostando KYVERNEX_API_URL in config.js.';
+const NOTE_FALLBACK = 'API non raggiungibile: il risultato mostrato è della demo locale, più semplice dell’API. Premi VALIDATE per riprovare.';
+
+async function validate() {
+  const run = ++lastRun;
+  const text = promptEl.value;
+  if (!API_URL) { modeNote.textContent = NOTE_LOCAL; render(localAnalyze(text)); return; }
+  validateBtn.disabled = true;
+  validateBtn.textContent = 'VALIDATING…';
+  modeNote.textContent = NOTE_CONNECTING;
+  let result;
+  let note = NOTE_API;
+  try {
+    const { rejected, payload } = await callApi(text);
+    result = rejected ? rejectedInput : apiResult(payload);
+  } catch (error) {
+    result = localFallback(text, error instanceof ApiUnavailable ? error.message : `risposta non leggibile (${error})`);
+    note = NOTE_FALLBACK;
+  }
+  if (run !== lastRun) return; // una richiesta più recente è già partita
+  render(result);
+  modeNote.textContent = note;
+  validateBtn.disabled = false;
+  validateBtn.textContent = 'VALIDATE';
+}
 
 validateBtn.addEventListener('click', validate);
 document.querySelectorAll('.example').forEach(button => button.addEventListener('click', () => {
